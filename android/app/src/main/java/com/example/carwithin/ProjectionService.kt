@@ -734,6 +734,14 @@ class ProjectionService : Service() {
         endVehicleNavigation()
         if (!state.value.testPattern) {
             stopOutput()
+            val bleLink = easyConnBleLink
+            if (bleLink != null) {
+                easyConnBleLink = null
+                bleLink.close()
+                apRoute = false
+                route = null
+                mutableState.update { it.copy(connected = false, connecting = false, connection = "仪表未连接") }
+            }
             mutableState.update { it.copy(output = "投屏已停止") }
         }
         session.close()
@@ -1181,9 +1189,17 @@ class ProjectionService : Service() {
 
         @Synchronized
         fun enableInstrument(enabled: Boolean) {
-            if ((instrumentDecoder != null) == enabled) return
+            val targetSize = if (!enabled) null else {
+                val profile = state.value.model.profile
+                if (profile != null) profile.width() to profile.height() else 960 to 960
+            }
+            if ((instrumentDecoder != null) == enabled &&
+                instrumentDecoder?.maxWidth == (targetSize?.first ?: 0) &&
+                instrumentDecoder?.maxHeight == (targetSize?.second ?: 0)) return
             instrumentDecoder?.release()
-            instrumentDecoder = if (enabled) H264Decoder(this) else null
+            instrumentDecoder = if (enabled && targetSize != null) {
+                H264Decoder(this, targetSize.first, targetSize.second)
+            } else null
             instrumentWaitingForKey = enabled
             preview.clear()
             if (enabled) receiver.execute { requestFrame() }

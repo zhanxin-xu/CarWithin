@@ -23,7 +23,8 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     SHOUQU_FIVE_JPEG("首驱 5 寸 JPEG（实验）", StreamProfile.shouqu5Jpeg()),
     SHOUQU_62("首驱 6.2 寸（实验）", StreamProfile.shouquSq(1024,512)),
     KOVE_625X("凯越 625X（实验）", StreamProfile.kove625x()),
-    KOVE_450RR_MAN_ISLAND_1("凯越 450RR 曼岛一代（实验）", StreamProfile.kove450RREasyConn()),
+    KOVE_450RR_MAN_ISLAND_1("凯越 450RR 曼岛一代（亿连仪表）", StreamProfile.kove450RREasyConn()),
+    KOVE_450R_2024("凯越 450R 24 款（亿连仪表）", StreamProfile.kove450RREasyConn()),
     KOVE_450RR_MAN_ISLAND_2("凯越 450RR 曼岛Ⅱ H.264（实验）", StreamProfile.kove450RR()),
     KOVE_800X_HARD("凯越 800X 硬汉（实验）", StreamProfile.kove800XHard()),
     MORINI_XCAPE_1200("摩托莫里尼 X-Cape 1200（实验）", StreamProfile.moriniXCape1200()),
@@ -87,7 +88,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
         ZONGSHEN_RT150E -> name?.startsWith("ZS_", ignoreCase = true) == true
         CFMOTO_5, CFMOTO_62, CFMOTO_700MT, CFMOTO_800MT, CFMOTO_800MTX, CFMOTO_675SRR, CFMOTO_500SR ->
             name?.matches(Regex("(?i)(?:DIRECT-)?CFMOTO[-_][A-Za-z0-9-]+")) == true
-        BENELLI_TRK, BENELLI_552X_2024, VOGE_DS800X, VOGE_SR150C, ZONTES_150D, ZONTES_368E, ZONTES_368G, ZONTES_703RR, QJ_SRT550, KOVE_450RR_HP, KOVE_450RR_MAN_ISLAND_1 -> false
+        BENELLI_TRK, BENELLI_552X_2024, VOGE_DS800X, VOGE_SR150C, ZONTES_150D, ZONTES_368E, ZONTES_368G, ZONTES_703RR, QJ_SRT550, KOVE_450RR_HP, KOVE_450RR_MAN_ISLAND_1, KOVE_450R_2024 -> false
         BROWSER -> false
         else -> DeviceCatalog.ninebotCandidate(name)
     }
