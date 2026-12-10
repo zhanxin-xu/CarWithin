@@ -6,6 +6,18 @@ import org.junit.Test
 
 class P2pScanFilterTest {
     @Test
+    fun manIsland2OnlyUsesBleProvisioning() {
+        val model = InstrumentModel.KOVE_450RR_MAN_ISLAND_2
+        assertTrue(model.usesBleProvisioning)
+        assertTrue(model.usesKoveBle)
+        assertFalse(model.usesEasyConnBle)
+        assertFalse(model.supportsAp)
+        assertFalse(model.matchesP2p("DIRECT-Instrument", true))
+        assertTrue(InstrumentModel.KOVE_800X_HARD.supportsAp)
+        assertFalse(InstrumentModel.KOVE_800X_HARD.usesKoveBle)
+    }
+
+    @Test
     fun fiveInchAcceptsOriginalAndReportedNameFamilies() {
         val five = InstrumentModel.NINEBOT_FIVE
         assertTrue(five.matchesP2p("DIRECT-9c4hIpQe5", false))

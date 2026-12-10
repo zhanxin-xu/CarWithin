@@ -54,7 +54,7 @@ internal class EasyConnBleLink(
     private val onLog: (String) -> Unit,
     private val onRoute: (P2pController.Route) -> Unit,
     private val onFailed: (String) -> Unit,
-) {
+) : InstrumentBleLink {
     data class Device(val address: String, val name: String)
     data class ScanState(val devices: List<Device> = emptyList(), val status: String = "", val scanning: Boolean = false)
 
@@ -65,10 +65,13 @@ internal class EasyConnBleLink(
         private var scanner: BluetoothLeScanner? = null
         private var callback: ScanCallback? = null
         private var showAll = false
+        private var instrumentLabel = "亿连"
         private val timeout = Runnable { stop() }
 
-        fun start(includeAllNamed: Boolean = false) {
+        fun start(includeAllNamed: Boolean = false, kove: Boolean = false) {
             stop()
+            instrumentLabel = if (kove) "凯越" else "亿连"
+            val service = ParcelUuid(if (kove) KoveBleLink.SERVICE else EasyConnBleProtocol.ADVERTISED_SERVICE_UUID)
             showAll = includeAllNamed
             mutableState.value = ScanState()
             if (!hasPermissions(context, scan = true)) {
@@ -85,12 +88,15 @@ internal class EasyConnBleLink(
                     override fun onScanResult(callbackType: Int, result: ScanResult) {
                         val bleDevice = result.device ?: return
                         val name = (result.scanRecord?.deviceName ?: runCatching { bleDevice.name }.getOrNull()).orEmpty().trim()
-                        val hasEasyConnUuid = result.scanRecord?.serviceUuids?.contains(ParcelUuid(EasyConnBleProtocol.ADVERTISED_SERVICE_UUID)) == true
-                        val matchesName = name.startsWith("KY", ignoreCase = true) ||
-                            name.contains("CARBIT", ignoreCase = true) ||
-                            name.contains("EASYCONN", ignoreCase = true)
-                        if (!hasEasyConnUuid && !matchesName && !(showAll && name.isNotEmpty())) return
-                        val found = Device(bleDevice.address, name.ifEmpty { "EasyConn (${bleDevice.address.takeLast(5)})" })
+                        val advertisesService = result.scanRecord?.serviceUuids?.contains(service) == true
+                        val matchesName = if (kove) KoveBleLink.matchesName(name) else {
+                            name.startsWith("KY", ignoreCase = true) ||
+                                name.contains("CARBIT", ignoreCase = true) ||
+                                name.contains("EASYCONN", ignoreCase = true)
+                        }
+                        if (!advertisesService && !matchesName && !(showAll && name.isNotEmpty())) return
+                        val label = if (kove) "凯越" else "EasyConn"
+                        val found = Device(bleDevice.address, name.ifEmpty { "$label (${bleDevice.address.takeLast(5)})" })
                         main.post {
                             if (callback !== this) return@post
                             val current = mutableState.value
@@ -106,7 +112,7 @@ internal class EasyConnBleLink(
                 }
                 scanner = bleScanner
                 callback = candidate
-                mutableState.value = ScanState(status = "正在扫描亿连仪表蓝牙…", scanning = true)
+                mutableState.value = ScanState(status = "正在扫描${instrumentLabel}仪表蓝牙…", scanning = true)
                 bleScanner.startScan(
                     null,
                     ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
@@ -120,6 +126,11 @@ internal class EasyConnBleLink(
             }
         }
 
+        fun clearResults() {
+            stop()
+            mutableState.value = ScanState()
+        }
+
         fun stop(status: String? = null) {
             main.removeCallbacks(timeout)
             callback?.let { cb -> runCatching { scanner?.stopScan(cb) } }
@@ -130,7 +141,7 @@ internal class EasyConnBleLink(
                 mutableState.value = current.copy(
                     scanning = false,
                     status = status ?: if (current.devices.isEmpty())
-                        "未找到亿连仪表蓝牙，请打开仪表「连接设置 → WIFI连接」页面后重试"
+                        "未找到${instrumentLabel}仪表蓝牙，请打开仪表「连接设置 → WIFI连接」页面后重试"
                     else "点击下方仪表蓝牙开始配网连接",
                 )
             }
@@ -195,7 +206,7 @@ internal class EasyConnBleLink(
         }
     }
 
-    fun start() {
+    override fun start() {
         main.post {
             if (closed) return@post
             if (!hasPermissions(context, scan = false)) {
@@ -639,7 +650,7 @@ internal class EasyConnBleLink(
         onFailed(reason)
     }
 
-    fun close() {
+    override fun close() {
         if (Looper.myLooper() == Looper.getMainLooper()) cleanup()
         else main.post(::cleanup)
     }

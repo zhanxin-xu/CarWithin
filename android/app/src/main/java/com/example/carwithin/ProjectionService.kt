@@ -261,7 +261,7 @@ class ProjectionService : Service() {
         private set
     internal val thinkerRideScanner by lazy { ThinkerRideBle.Scanner(this) }
     internal val easyConnBleScanner by lazy { EasyConnBleLink.Scanner(this) }
-    private var easyConnBleLink: EasyConnBleLink? = null
+    private var easyConnBleLink: InstrumentBleLink? = null
     private var route: P2pController.Route? = null
     private var apRoute = false
     private var source: CarLifeSession? = null
@@ -302,9 +302,7 @@ class ProjectionService : Service() {
                 thinkerRideDevice = settings.getString("thinkerride_address", null)?.let { address ->
                     ThinkerRideBle.Device(address, settings.getString("thinkerride_name", "ThinkerRide") ?: "ThinkerRide")
                 },
-                easyConnBleDevice = settings.getString("easyconn_ble_address", null)?.let { address ->
-                    EasyConnBleLink.Device(address, settings.getString("easyconn_ble_name", "EasyConn") ?: "EasyConn")
-                })
+                easyConnBleDevice = savedProvisioningDevice(initialModel))
         }
         vehicleBle = NinebotVehicleBle(this, ::record, ::vehicleNavigationChanged)
         vehicleBle.useSize(state.value.model)
@@ -312,7 +310,7 @@ class ProjectionService : Service() {
             override fun log(message: String) = record(message)
             override fun peers(peers: List<WifiP2pDevice>) = mutableState.update { it.copy(peers = peers) }
             override fun route(next: P2pController.Route?) {
-                if (apRoute || state.value.model.usesEasyConnBle || !state.value.model.isInstrument) return
+                if (apRoute || state.value.model.usesBleProvisioning || !state.value.model.isInstrument) return
                 if (next != route) stopOutput()
                 route = next
                 mutableState.update { it.copy(
@@ -333,7 +331,7 @@ class ProjectionService : Service() {
                 }
             }
             override fun connectionStatus(message: String, connecting: Boolean) {
-                if (apRoute || state.value.model.usesEasyConnBle || !state.value.model.isInstrument) return
+                if (apRoute || state.value.model.usesBleProvisioning || !state.value.model.isInstrument) return
                 mutableState.update { it.copy(connection = message, connecting = connecting) }
             }
         })
@@ -356,7 +354,7 @@ class ProjectionService : Service() {
     }
 
     internal fun scan() {
-        if (state.value.model.isInstrument && !apRoute) p2p.scan()
+        if (state.value.model.isInstrument && !state.value.model.usesBleProvisioning && !apRoute) p2p.scan()
     }
 
     internal fun setShowAllP2pDevices(enabled: Boolean) {
@@ -368,11 +366,14 @@ class ProjectionService : Service() {
         if (source != null || state.value.connecting || route != null || output != null) return
         if (state.value.model == model) return
         if (state.value.model.usesThinkerRide) thinkerRideScanner.stop()
-        if (state.value.model.usesEasyConnBle) easyConnBleScanner.stop()
+        if (state.value.model.usesBleProvisioning || model.usesBleProvisioning) {
+            easyConnBleScanner.clearResults()
+        }
         val (canvasW, canvasH) = resolvedCanvasFor(state.value.resolutionMode, model)
         mutableState.update {
             it.copy(model = model, resolvedCanvasWidth = canvasW, resolvedCanvasHeight = canvasH,
-                peers = emptyList(), connection = "仪表未连接", output = "投屏未开始")
+                peers = emptyList(), connection = "仪表未连接", output = "投屏未开始",
+                easyConnBleDevice = savedProvisioningDevice(model))
         }
         vehicleBle.useSize(model)
         settings.edit().putString("model", model.name).apply()
@@ -391,64 +392,79 @@ class ProjectionService : Service() {
     }
 
     internal fun scanEasyConnBle(includeAllNamed: Boolean = false) {
-        if (state.value.model.usesEasyConnBle && !state.value.connecting && !state.value.connected) {
-            easyConnBleScanner.start(includeAllNamed)
+        if (state.value.model.usesBleProvisioning && !state.value.connecting && !state.value.connected) {
+            easyConnBleScanner.start(includeAllNamed, kove = state.value.model.usesKoveBle)
         }
     }
 
+    private fun provisioningKey(model: InstrumentModel) =
+        if (model.usesKoveBle) "kove_m2_ble" else "easyconn_ble"
+
+    private fun savedProvisioningDevice(model: InstrumentModel): EasyConnBleLink.Device? {
+        if (!model.usesBleProvisioning) return null
+        val key = provisioningKey(model)
+        val address = settings.getString("${key}_address", null) ?: return null
+        val name = settings.getString("${key}_name", null) ?: model.title
+        return EasyConnBleLink.Device(address, name)
+    }
+
     internal fun connectEasyConnBle(device: EasyConnBleLink.Device) {
-        if (!state.value.model.usesEasyConnBle || state.value.connecting || route != null) return
+        val model = state.value.model
+        if (!model.usesBleProvisioning || state.value.connecting || route != null) return
         easyConnBleScanner.stop()
-        settings.edit()
-            .putString("easyconn_ble_address", device.address)
-            .putString("easyconn_ble_name", device.name)
-            .apply()
-        val phoneId = settings.getString("easyconn_ble_phone_id", null)
-            ?: java.util.UUID.randomUUID().toString().also { id ->
-                settings.edit().putString("easyconn_ble_phone_id", id).apply()
-            }
+        val key = provisioningKey(model)
+        if (!model.usesKoveBle) {
+            settings.edit().putString("${key}_address", device.address).putString("${key}_name", device.name).apply()
+        }
         mutableState.update { it.copy(easyConnBleDevice = device, connecting = true, connected = false) }
         easyConnBleLink?.close()
-        lateinit var link: EasyConnBleLink
-        link = EasyConnBleLink(
-            context = applicationContext,
-            device = device,
-            phoneId = phoneId,
-            onStatus = { message, connecting ->
-                if (easyConnBleLink === link) {
-                    mutableState.update { it.copy(connection = message, connecting = connecting) }
+        lateinit var link: InstrumentBleLink
+        val onStatus: (String, Boolean) -> Unit = { message, connecting ->
+            if (easyConnBleLink === link) {
+                mutableState.update { it.copy(connection = message, connecting = connecting) }
+            }
+        }
+        val onRoute: (P2pController.Route) -> Unit = onRoute@{ next ->
+            if (easyConnBleLink !== link) return@onRoute
+            if (model.usesKoveBle) {
+                settings.edit().putString("${key}_address", device.address)
+                    .putString("${key}_name", device.name).apply()
+            }
+            if (next != route) stopOutput()
+            apRoute = false
+            route = next
+            mutableState.update {
+                it.copy(
+                    connected = true,
+                    connecting = false,
+                    connection = "已连接 ${device.name} (${next.remote().hostAddress})",
+                )
+            }
+            if (autoOutput) startOutput(false)
+        }
+        val onFailed: (String) -> Unit = onFailed@{ reason ->
+            if (easyConnBleLink !== link) return@onFailed
+            easyConnBleLink = null
+            stopOutput()
+            route = null
+            mutableState.update {
+                it.copy(
+                    connected = false,
+                    connecting = false,
+                    connection = reason,
+                    output = if (autoOutput) "等待连接仪表" else it.output,
+                )
+            }
+        }
+        link = if (model.usesKoveBle) {
+            KoveBleLink(applicationContext, device, { onStatus(it, true) }, ::record, onRoute, onFailed)
+        } else {
+            val phoneId = settings.getString("easyconn_ble_phone_id", null)
+                ?: java.util.UUID.randomUUID().toString().also { id ->
+                    settings.edit().putString("easyconn_ble_phone_id", id).apply()
                 }
-            },
-            onLog = ::record,
-            onRoute = { next ->
-                if (easyConnBleLink !== link) return@EasyConnBleLink
-                if (next != route) stopOutput()
-                apRoute = false
-                route = next
-                mutableState.update {
-                    it.copy(
-                        connected = true,
-                        connecting = false,
-                        connection = "已连接 ${device.name} (${next.remote().hostAddress})",
-                    )
-                }
-                if (autoOutput) startOutput(false)
-            },
-            onFailed = { reason ->
-                if (easyConnBleLink !== link) return@EasyConnBleLink
-                easyConnBleLink = null
-                stopOutput()
-                route = null
-                mutableState.update {
-                    it.copy(
-                        connected = false,
-                        connecting = false,
-                        connection = reason,
-                        output = if (autoOutput) "等待连接仪表" else it.output,
-                    )
-                }
-            },
-        )
+            EasyConnBleLink(applicationContext, device, phoneId, onStatus, ::record, onRoute, onFailed)
+        }
         easyConnBleLink = link
         link.start()
     }
@@ -674,7 +690,7 @@ class ProjectionService : Service() {
     }
 
     private fun prepareInstrument(canReconnect: Boolean) {
-        if (state.value.model.usesEasyConnBle) {
+        if (state.value.model.usesBleProvisioning) {
             if (route != null) {
                 startOutput(false)
                 return
@@ -683,7 +699,7 @@ class ProjectionService : Service() {
             val canBleReconnect = canReconnect && EasyConnBleLink.hasPermissions(this, scan = false)
             val message = when {
                 state.value.connecting -> "正在通过蓝牙与仪表建网…"
-                saved == null -> "请先在输出设置中扫描并连接亿连仪表蓝牙"
+                saved == null -> "请先在输出设置中扫描并连接仪表蓝牙"
                 !canBleReconnect -> "请在输出设置中授权蓝牙与 Wi-Fi 权限后连接仪表"
                 else -> "正在自动通过蓝牙重连 ${saved.name}…"
             }

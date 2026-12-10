@@ -62,10 +62,12 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     val usesNamedAp get() = isShouqu || name.startsWith("CFMOTO_") || name.startsWith("HONDA_") || this == ZONGSHEN_RT150E
     val usesThinkerRide get() = profile?.transport() == StreamProfile.Transport.THINKERRIDE_TCP
     val usesEasyConnBle get() = profile?.easyConnBle() == true
+    val usesKoveBle get() = this == KOVE_450RR_MAN_ISLAND_2
+    val usesBleProvisioning get() = usesEasyConnBle || usesKoveBle
     val supportsAp get() = apGateway != null || usesNamedAp || usesThinkerRide
     val apGateway get() = when (profile?.transport()) {
         StreamProfile.Transport.YUNMO_TCP -> "192.168.4.1"
-        StreamProfile.Transport.KOVE_450RR_TCP, StreamProfile.Transport.KOVE_800X_EY_TCP,
+        StreamProfile.Transport.KOVE_800X_EY_TCP,
         StreamProfile.Transport.ZONTES_150D_TCP -> "192.168.13.1"
         else -> null
     }
@@ -81,7 +83,8 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
         SHOUQU_FIVE -> DeviceCatalog.shouquCandidate(name) ||
             name?.matches(Regex("(?i)(?:DIRECT-)?SQ_[0-9A-F]{4,16}")) == true
         SHOUQU_43, SHOUQU_FIVE_JPEG, SHOUQU_62 -> DeviceCatalog.shouquCandidate(name)
-        KOVE_625X, KOVE_450R, KOVE_450_RALLY, KOVE_800X, KOVE_450RR_MAN_ISLAND_2, KOVE_800X_HARD, MORINI_XCAPE_1200 -> !name.isNullOrBlank()
+        KOVE_625X, KOVE_450R, KOVE_450_RALLY, KOVE_800X, KOVE_800X_HARD, MORINI_XCAPE_1200 -> !name.isNullOrBlank()
+        KOVE_450RR_MAN_ISLAND_2 -> false
         HONDA_NS150LA, HONDA_NS150GX -> name?.startsWith("DIRECT-go-SDH-", ignoreCase = true) == true
         HONDA_NS125LA -> name?.startsWith("DIRECT-LA-", ignoreCase = true) == true
         HONDA_NWG150 -> name?.matches(Regex("(?i)(?:DIRECT-go-)?NWG150-[A-Za-z0-9]{6}")) == true
@@ -94,7 +97,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     }
 
     fun matchesP2p(name: String?, showAll: Boolean): Boolean =
-        isInstrument && !name.isNullOrBlank() && (showAll || matches(name))
+        isInstrument && !usesKoveBle && !name.isNullOrBlank() && (showAll || matches(name))
 }
 
 /** The decoder owns its input bitmap. Copy once only for an active instrument output. */

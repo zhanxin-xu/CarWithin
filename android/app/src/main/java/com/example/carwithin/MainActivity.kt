@@ -1167,7 +1167,7 @@ class MainActivity : ComponentActivity() {
             Setting(Icons.Outlined.Build, Gray, "显示区域", enabled = !state.outputRunning) { editingArea = true }
             Rule()
             Setting(Icons.Outlined.CheckCircle, Blue, state.connection)
-            if (!state.connected && !state.connecting && !state.model.usesEasyConnBle) {
+            if (!state.connected && !state.connecting && !state.model.usesBleProvisioning) {
                 Rule()
                 Setting(Icons.Outlined.Search, Blue, "扫描仪表", onClick = ::scan)
                 Rule()
@@ -1211,7 +1211,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (state.model.usesThinkerRide) ThinkerRideDashboard(service, state)
-        if (state.model.usesEasyConnBle) EasyConnBleDashboard(service, state)
+        if (state.model.usesBleProvisioning) BleProvisioningDashboard(service, state)
         Group("投屏") {
             Text(state.output, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
             Rule()
@@ -1263,11 +1263,14 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun EasyConnBleDashboard(service: ProjectionService, state: ProjectionState) {
+    private fun BleProvisioningDashboard(service: ProjectionService, state: ProjectionState) {
         val scan by service.easyConnBleScanner.state.collectAsState()
         val remembered = state.easyConnBleDevice
-        Group("亿连蓝牙配网") {
-            Text("请关闭手机个人热点、保持 Wi-Fi 与蓝牙开启，并在仪表进入「连接设置 → WIFI连接」二维码页面。点击仪表蓝牙（如 KY055D46）后会自动完成配网并建网。",
+        val kove = state.model.usesKoveBle
+        val label = if (kove) "凯越" else "亿连"
+        Group("${label}蓝牙配网") {
+            Text(if (kove) "退出凯越官方 App，开启手机 Wi-Fi 与蓝牙，在仪表打开「连接设置 → WIFI连接」，然后选择仪表蓝牙。"
+                 else "请关闭手机个人热点、保持 Wi-Fi 与蓝牙开启，并在仪表进入「连接设置 → WIFI连接」二维码页面。点击仪表蓝牙（如 KY055D46）后会自动完成配网并建网。",
                 Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
             if (remembered != null) {
                 Rule()
@@ -1281,7 +1284,7 @@ class MainActivity : ComponentActivity() {
             }
             if (!state.connected && !state.connecting) {
                 Rule()
-                Setting(Icons.Outlined.Search, Blue, "扫描亿连仪表蓝牙", enabled = !scan.scanning) {
+                Setting(Icons.Outlined.Search, Blue, "扫描${label}仪表蓝牙", enabled = !scan.scanning) {
                     scanEasyConnBle(state.showAllP2pDevices)
                 }
                 Rule()
